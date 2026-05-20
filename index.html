@@ -1,0 +1,396 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>MultiSend — Ethereum Smart Contract</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Space+Mono:ital,wght@0,400;0,700;1,400&family=Syne:wght@400;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+
+  <!-- Background grid -->
+  <div class="bg-grid"></div>
+  <div class="bg-glow"></div>
+
+  <!-- NAV -->
+  <nav class="navbar">
+    <div class="nav-logo">
+      <span class="logo-icon">⬡</span>
+      <span class="logo-text">MultiSend</span>
+    </div>
+    <div class="nav-links">
+      <a href="#contract">Contract</a>
+      <a href="#how">How It Works</a>
+      <a href="#deploy">Deploy</a>
+      <a href="https://remix.ethereum.org" target="_blank" class="btn-nav">Open Remix ↗</a>
+    </div>
+  </nav>
+
+  <!-- HERO -->
+  <header class="hero" id="hero">
+    <div class="hero-tag">Solidity · EVM · Payable</div>
+    <h1 class="hero-title">
+      Send ETH to<br/>
+      <span class="gradient-text">Multiple Addresses</span><br/>
+      in One Transaction
+    </h1>
+    <p class="hero-sub">
+      A gas-efficient Solidity smart contract that splits Ether equally across any number of recipient addresses — with safe transfer validation and full event logging.
+    </p>
+    <div class="hero-cta">
+      <a href="#contract" class="btn-primary">View Contract</a>
+      <a href="#deploy" class="btn-ghost">Deploy Guide</a>
+    </div>
+    <div class="hero-stats">
+      <div class="stat"><span class="stat-val">1</span><span class="stat-label">Transaction</span></div>
+      <div class="stat-div"></div>
+      <div class="stat"><span class="stat-val">∞</span><span class="stat-label">Recipients</span></div>
+      <div class="stat-div"></div>
+      <div class="stat"><span class="stat-val">0</span><span class="stat-label">Leftover ETH</span></div>
+    </div>
+  </header>
+
+  <!-- HOW IT WORKS -->
+  <section class="how-section" id="how">
+    <div class="section-label">// HOW IT WORKS</div>
+    <h2 class="section-title">Three steps.<br/>One transaction.</h2>
+    <div class="steps-grid">
+      <div class="step-card" style="--i:0">
+        <div class="step-num">01</div>
+        <div class="step-icon">📋</div>
+        <h3>Provide Addresses</h3>
+        <p>Pass an array of Ethereum recipient addresses to the <code>multiSend()</code> function call.</p>
+      </div>
+      <div class="step-card" style="--i:1">
+        <div class="step-num">02</div>
+        <div class="step-icon">💎</div>
+        <h3>Send Ether</h3>
+        <p>Attach the total ETH with the transaction. The contract calculates each recipient's equal share automatically.</p>
+      </div>
+      <div class="step-card" style="--i:2">
+        <div class="step-num">03</div>
+        <div class="step-icon">✅</div>
+        <h3>Validated Transfer</h3>
+        <p>Each transfer is verified for success. Any remainder is returned to the sender. Events are emitted per recipient.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- CONTRACT CODE -->
+  <section class="contract-section" id="contract">
+    <div class="section-label">// SOLIDITY CONTRACT</div>
+    <h2 class="section-title">The Smart Contract</h2>
+    <p class="section-sub">Full source — copy into Remix IDE and deploy to any EVM-compatible network.</p>
+
+    <div class="code-wrapper">
+      <div class="code-header">
+        <div class="code-dots">
+          <span class="dot red"></span>
+          <span class="dot yellow"></span>
+          <span class="dot green"></span>
+        </div>
+        <span class="code-filename">MultiSend.sol</span>
+        <button class="copy-btn" id="copyBtn" onclick="copyCode()">Copy</button>
+      </div>
+      <div class="code-scroll">
+        <pre class="code-block" id="contractCode">
+<span class="c-comment">// SPDX-License-Identifier: MIT</span>
+<span class="c-keyword">pragma solidity</span> <span class="c-version">^0.8.20</span>;
+
+<span class="c-comment">/**
+ * @title  MultiSend
+ * @notice Splits incoming Ether equally among an array of recipients.
+ * @dev    Uses call() for transfer — recommended over transfer() / send().
+ */</span>
+<span class="c-keyword">contract</span> <span class="c-contract">MultiSend</span> {
+
+    <span class="c-comment">// ─── Events ──────────────────────────────────────────────────────────────</span>
+
+    <span class="c-keyword">event</span> <span class="c-fn">EtherSent</span>(
+        <span class="c-type">address indexed</span> sender,
+        <span class="c-type">address indexed</span> recipient,
+        <span class="c-type">uint256</span>         amount
+    );
+
+    <span class="c-keyword">event</span> <span class="c-fn">RemainderReturned</span>(
+        <span class="c-type">address indexed</span> sender,
+        <span class="c-type">uint256</span>         amount
+    );
+
+    <span class="c-comment">// ─── Errors ───────────────────────────────────────────────────────────────</span>
+
+    <span class="c-keyword">error</span> <span class="c-fn">NoRecipients</span>();
+    <span class="c-keyword">error</span> <span class="c-fn">InsufficientEther</span>(<span class="c-type">uint256</span> sent, <span class="c-type">uint256</span> required);
+    <span class="c-keyword">error</span> <span class="c-fn">TransferFailed</span>(<span class="c-type">address</span> recipient);
+    <span class="c-keyword">error</span> <span class="c-fn">ZeroAddress</span>(<span class="c-type">uint256</span> index);
+
+    <span class="c-comment">// ─── Core Function ────────────────────────────────────────────────────────</span>
+
+    <span class="c-comment">/**
+     * @notice  Sends an equal share of msg.value to every address in `recipients`.
+     * @param   recipients  Array of payable Ethereum addresses.
+     *
+     * Requirements:
+     *  - recipients array must not be empty.
+     *  - msg.value must be at least recipients.length wei.
+     *  - No zero-address recipients.
+     *  - Every low-level call must succeed.
+     *
+     * Emits an {EtherSent} event for each successful transfer and a
+     * {RemainderReturned} event if any wei could not be split evenly.
+     */</span>
+    <span class="c-keyword">function</span> <span class="c-fn">multiSend</span>(
+        <span class="c-type">address payable</span>[] <span class="c-keyword">calldata</span> recipients
+    ) <span class="c-keyword">external payable</span> {
+
+        <span class="c-comment">// ── Validation ─────────────────────────────────────────────────────</span>
+
+        <span class="c-keyword">if</span> (recipients.length == <span class="c-num">0</span>)
+            <span class="c-keyword">revert</span> <span class="c-fn">NoRecipients</span>();
+
+        <span class="c-type">uint256</span> total     = msg.value;
+        <span class="c-type">uint256</span> count     = recipients.length;
+        <span class="c-type">uint256</span> perShare  = total / count;          <span class="c-comment">// integer division — floor</span>
+        <span class="c-type">uint256</span> remainder = total % count;          <span class="c-comment">// dust left after split</span>
+
+        <span class="c-keyword">if</span> (perShare == <span class="c-num">0</span>)
+            <span class="c-keyword">revert</span> <span class="c-fn">InsufficientEther</span>(total, count);
+
+        <span class="c-comment">// ── Distribution loop ──────────────────────────────────────────────</span>
+
+        <span class="c-keyword">for</span> (<span class="c-type">uint256</span> i = <span class="c-num">0</span>; i < count; ) {
+
+            <span class="c-keyword">if</span> (recipients[i] == <span class="c-type">address</span>(<span class="c-num">0</span>))
+                <span class="c-keyword">revert</span> <span class="c-fn">ZeroAddress</span>(i);
+
+            <span class="c-comment">// Low-level call: forwards all remaining gas, avoids 2300-gas limit</span>
+            (<span class="c-type">bool</span> ok, ) = recipients[i].call{value: perShare}(<span class="c-string">""</span>);
+
+            <span class="c-keyword">if</span> (!ok)
+                <span class="c-keyword">revert</span> <span class="c-fn">TransferFailed</span>(recipients[i]);
+
+            <span class="c-keyword">emit</span> <span class="c-fn">EtherSent</span>(msg.sender, recipients[i], perShare);
+
+            <span class="c-keyword">unchecked</span> { ++i; }    <span class="c-comment">// gas optimisation — no overflow possible</span>
+        }
+
+        <span class="c-comment">// ── Return remainder to sender ─────────────────────────────────────</span>
+
+        <span class="c-keyword">if</span> (remainder > <span class="c-num">0</span>) {
+            (<span class="c-type">bool</span> ok, ) = msg.sender.call{value: remainder}(<span class="c-string">""</span>);
+            <span class="c-keyword">if</span> (!ok) <span class="c-keyword">revert</span> <span class="c-fn">TransferFailed</span>(msg.sender);
+            <span class="c-keyword">emit</span> <span class="c-fn">RemainderReturned</span>(msg.sender, remainder);
+        }
+    }
+
+    <span class="c-comment">// ─── View Helpers ─────────────────────────────────────────────────────────</span>
+
+    <span class="c-comment">/**
+     * @notice  Preview share per recipient before sending the transaction.
+     * @param   totalWei    The amount of wei you plan to send.
+     * @param   numRecipients  Number of recipients.
+     * @return  share       Wei each recipient receives.
+     * @return  dust        Wei returned to sender.
+     */</span>
+    <span class="c-keyword">function</span> <span class="c-fn">previewSplit</span>(
+        <span class="c-type">uint256</span> totalWei,
+        <span class="c-type">uint256</span> numRecipients
+    ) <span class="c-keyword">external pure returns</span> (<span class="c-type">uint256</span> share, <span class="c-type">uint256</span> dust) {
+        <span class="c-keyword">require</span>(numRecipients > <span class="c-num">0</span>, <span class="c-string">"No recipients"</span>);
+        share = totalWei / numRecipients;
+        dust  = totalWei % numRecipients;
+    }
+
+    <span class="c-comment">/**
+     * @dev Reject plain ETH transfers so funds are never locked.
+     */</span>
+    <span class="c-keyword">receive</span>() <span class="c-keyword">external payable</span> {
+        <span class="c-keyword">revert</span>(<span class="c-string">"Use multiSend()"</span>);
+    }
+}</pre>
+      </div>
+    </div>
+  </section>
+
+  <!-- FEATURES -->
+  <section class="features-section">
+    <div class="section-label">// CONTRACT FEATURES</div>
+    <h2 class="section-title">Built for safety & efficiency</h2>
+    <div class="features-grid">
+      <div class="feature-card">
+        <div class="feat-icon">⚡</div>
+        <h3>Gas Optimised Loop</h3>
+        <p>Uses <code>unchecked { ++i }</code> and <code>calldata</code> arrays to minimise gas per iteration.</p>
+      </div>
+      <div class="feature-card">
+        <div class="feat-icon">🔒</div>
+        <h3>Low-Level <code>call()</code></h3>
+        <p>Replaces deprecated <code>transfer()</code> — forwards all gas and prevents recipient-revert traps.</p>
+      </div>
+      <div class="feature-card">
+        <div class="feat-icon">🔁</div>
+        <h3>Remainder Return</h3>
+        <p>Integer division dust is automatically refunded to the sender — zero ETH locked in the contract.</p>
+      </div>
+      <div class="feature-card">
+        <div class="feat-icon">🚨</div>
+        <h3>Custom Errors</h3>
+        <p>Named <code>error</code> types (Solidity 0.8+) save gas over string-based <code>require</code> messages.</p>
+      </div>
+      <div class="feature-card">
+        <div class="feat-icon">📡</div>
+        <h3>Event Emission</h3>
+        <p><code>EtherSent</code> logs every transfer; <code>RemainderReturned</code> records any refund — fully auditable.</p>
+      </div>
+      <div class="feature-card">
+        <div class="feat-icon">🛡️</div>
+        <h3>Zero-Address Guard</h3>
+        <p>Rejects any <code>address(0)</code> in the recipients array before any transfers begin.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- SPLIT CALCULATOR -->
+  <section class="calc-section" id="calculator">
+    <div class="section-label">// ETH SPLIT CALCULATOR</div>
+    <h2 class="section-title">Preview your split</h2>
+    <p class="section-sub">Simulate the contract's <code>previewSplit()</code> function right here before deploying.</p>
+    <div class="calc-card">
+      <div class="calc-inputs">
+        <div class="calc-field">
+          <label>Total ETH to send</label>
+          <div class="input-group">
+            <input type="number" id="ethAmount" placeholder="e.g. 1.5" step="0.001" min="0" />
+            <span class="input-unit">ETH</span>
+          </div>
+        </div>
+        <div class="calc-field">
+          <label>Number of recipients</label>
+          <div class="input-group">
+            <input type="number" id="numRecipients" placeholder="e.g. 4" min="1" step="1" />
+            <span class="input-unit">addrs</span>
+          </div>
+        </div>
+        <button class="btn-calc" onclick="calcSplit()">Calculate Split</button>
+      </div>
+      <div class="calc-result" id="calcResult" style="display:none">
+        <div class="result-row">
+          <span class="result-label">Per recipient</span>
+          <span class="result-val" id="resShare">—</span>
+        </div>
+        <div class="result-divider"></div>
+        <div class="result-row">
+          <span class="result-label">Remainder returned</span>
+          <span class="result-val dim" id="resDust">—</span>
+        </div>
+        <div class="result-divider"></div>
+        <div class="result-row">
+          <span class="result-label">Total sent</span>
+          <span class="result-val" id="resTotal">—</span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- DEPLOY GUIDE -->
+  <section class="deploy-section" id="deploy">
+    <div class="section-label">// DEPLOYMENT GUIDE</div>
+    <h2 class="section-title">Deploy on Remix IDE</h2>
+    <div class="deploy-steps">
+
+      <div class="deploy-step">
+        <div class="deploy-num">1</div>
+        <div class="deploy-content">
+          <h3>Open Remix IDE</h3>
+          <p>Navigate to <a href="https://remix.ethereum.org" target="_blank">remix.ethereum.org</a>. Create a new file named <code>MultiSend.sol</code> inside the <strong>contracts/</strong> folder.</p>
+        </div>
+      </div>
+
+      <div class="deploy-step">
+        <div class="deploy-num">2</div>
+        <div class="deploy-content">
+          <h3>Paste the Contract</h3>
+          <p>Copy the full contract code above and paste it into <code>MultiSend.sol</code>. The pragma version is <code>^0.8.20</code>.</p>
+        </div>
+      </div>
+
+      <div class="deploy-step">
+        <div class="deploy-num">3</div>
+        <div class="deploy-content">
+          <h3>Compile</h3>
+          <p>Open the <strong>Solidity Compiler</strong> tab (🔧 icon). Select compiler version <code>0.8.20+</code>, enable <strong>Optimization</strong> (200 runs), then click <strong>Compile MultiSend.sol</strong>.</p>
+        </div>
+      </div>
+
+      <div class="deploy-step">
+        <div class="deploy-num">4</div>
+        <div class="deploy-content">
+          <h3>Deploy to JavaScript VM</h3>
+          <p>Open the <strong>Deploy & Run</strong> tab. Set environment to <code>Remix VM (Shanghai)</code>. Click <strong>Deploy</strong>. The contract appears under <em>Deployed Contracts</em>.</p>
+        </div>
+      </div>
+
+      <div class="deploy-step">
+        <div class="deploy-num">5</div>
+        <div class="deploy-content">
+          <h3>Call <code>multiSend()</code></h3>
+          <p>Set VALUE to e.g. <code>1</code> ETH. In the <code>recipients</code> field enter a JSON array of addresses:<br/>
+          <code class="addr-example">["0xAb8...","0xCd1...","0xEf4..."]</code><br/>
+          Click the red <strong>multiSend</strong> button and check the transaction log for <code>EtherSent</code> events.</p>
+        </div>
+      </div>
+
+      <div class="deploy-step">
+        <div class="deploy-num">6</div>
+        <div class="deploy-content">
+          <h3>Test with <code>previewSplit()</code></h3>
+          <p>Call <code>previewSplit(totalWei, numRecipients)</code> — e.g. <code>1000000000000000000</code> (1 ETH in wei) and <code>3</code> recipients — to verify the on-chain calculation before spending gas.</p>
+        </div>
+      </div>
+
+    </div>
+  </section>
+
+  <!-- ABI SECTION -->
+  <section class="abi-section">
+    <div class="section-label">// CONTRACT ABI</div>
+    <h2 class="section-title">ABI Reference</h2>
+    <div class="abi-grid">
+      <div class="abi-card">
+        <div class="abi-badge payable">payable</div>
+        <h3><code>multiSend(address[])</code></h3>
+        <p>Splits <code>msg.value</code> equally among all addresses. Emits <code>EtherSent</code> per recipient.</p>
+        <div class="abi-params">
+          <div class="param"><span class="param-name">recipients</span><span class="param-type">address payable[]</span></div>
+        </div>
+      </div>
+      <div class="abi-card">
+        <div class="abi-badge view">view</div>
+        <h3><code>previewSplit(uint256, uint256)</code></h3>
+        <p>Returns expected share and dust without executing a transaction.</p>
+        <div class="abi-params">
+          <div class="param"><span class="param-name">totalWei</span><span class="param-type">uint256</span></div>
+          <div class="param"><span class="param-name">numRecipients</span><span class="param-type">uint256</span></div>
+          <div class="param return"><span class="param-name">share</span><span class="param-type">uint256 ←</span></div>
+          <div class="param return"><span class="param-name">dust</span><span class="param-type">uint256 ←</span></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- FOOTER -->
+  <footer class="footer">
+    <div class="footer-logo">
+      <span class="logo-icon">⬡</span>
+      <span>MultiSend</span>
+    </div>
+    <p class="footer-note">Open source · MIT License · Auditable on-chain · EVM compatible</p>
+    <p class="footer-disclaimer">This contract is provided for educational purposes. Always audit and test on a testnet before mainnet deployment.</p>
+  </footer>
+
+  <script src="script.js"></script>
+</body>
+</html>
